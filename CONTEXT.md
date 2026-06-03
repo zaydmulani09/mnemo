@@ -120,7 +120,7 @@ mnemo/
 | P12 | Benchmarks | ✅ Complete |
 | P13 | Full test suite | ✅ Complete |
 | P14 | README + docs | ✅ Complete |
-| P15 | Git history + GitHub push + release | ⬜ Next |
+| P15 | Git history + GitHub push + release | ✅ Complete |
 
 ## What P14 Did
 - `README.md` fully rewritten: 12 sections — what/how/quickstart (3 paths)/API reference table/config env+TOML/CLI examples/Python SDK/architecture overview/performance table/testing section/contributing/license
