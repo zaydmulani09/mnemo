@@ -1,126 +1,73 @@
 # mnemo
 
-> Local-first AI memory layer for any LLM. Persistent knowledge graph,
-> entity extraction, semantic retrieval — no cloud required.
+mnemo is a local memory server for LLM apps: send it text, it pulls out people, tools, places and how they relate using your own LLM, stores them in SQLite as a knowledge graph, and hands back a ranked context block for your next prompt.
 
-![Build Status](https://img.shields.io/github/actions/workflow/status/zaydmulani09/mnemo/ci.yml?branch=main)
+[![ci](https://github.com/zaydmulani09/mnemo/actions/workflows/ci.yml/badge.svg)](https://github.com/zaydmulani09/mnemo/actions/workflows/ci.yml)
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Crates.io](https://img.shields.io/crates/v/mnemo-core)
-![PyPI](https://img.shields.io/pypi/v/mnemo-sdk)
-![Docker](https://img.shields.io/docker/pulls/zaydmulani09/mnemo)
 
----
+Website: https://zaydmulani09.github.io/mnemo/
 
-## What is mnemo?
+![mnemo-cli storing two notes and answering a question from them](docs/demo.png)
 
-LLM apps built on custom pipelines have no persistent memory between
-sessions. mnemo is a local sidecar that extracts entities, builds a
-knowledge graph, and injects scored context back into your prompts —
-no cloud, no Python runtime, no vendor lock-in.
-
-mnemo is a sidecar service that watches every conversation you feed it, extracts named entities and relationships using an LLM, builds a persistent knowledge graph in SQLite, and injects relevant context back into future prompts — automatically, in under 50ms. It works with **Ollama** (fully local, free), OpenAI, Anthropic, or any OpenAI-compatible API. It ships as a single static binary with zero cloud dependency.
-
----
-
-## How it works
-
-```
-  your app
-     │
-     ▼
-  POST /ingest ──► entity extraction (LLM) ──► knowledge graph (SQLite + petgraph)
-                                                        │
-  POST /retrieve ◄── scoring + ranking ◄── graph traversal + full-text search
-     │
-     ▼
-  context_prompt  ──► inject into your LLM prompt
-```
-
-1. You POST raw text to `/ingest` (a conversation turn, a document, a note).
-2. mnemo sends it to your configured LLM and extracts entities (people, tools, places, concepts) and the relationships between them.
-3. Entities are deduplicated by name+type, aliases are merged, and everything is written to SQLite. The in-memory petgraph is updated atomically.
-4. On POST `/retrieve`, mnemo runs a 6-stage pipeline: full-text chunk search → entity name search → graph expansion (BFS over the knowledge graph) → relation filter → score+rank → assemble a `context_prompt` string.
-5. You inject `context_prompt` into your LLM's system prompt. Done.
-
----
-
-## Why mnemo
-
-There are a lot of AI memory tools. Here's what makes mnemo different:
-
-| | mnemo | Most alternatives |
-|---|---|---|
-| **Runtime** | Single Rust binary | Python daemon |
-| **Storage** | SQLite, survives restarts | In-memory or cloud |
-| **Graph layer** | petgraph, multi-hop traversal | None |
-| **Cloud dependency** | Zero | Required or optional |
-| **LLM backend** | Any OpenAI-compatible | Often locked to one |
-| **Retrieval** | Scored + ranked, graph-expanded | Naive context dump |
-
-**mnemo is not for everyone.** If you're using a managed agent
-harness that handles memory for you, you don't need it. mnemo
-is for developers building custom LLM pipelines who need
-persistent, structured, local memory they fully control.
-
-The graph layer is the real differentiator — entities are
-deduplicated across sessions, relationships are weighted and
-traversed at query time, and graph-expanded results score at
-0.5x so direct matches always rank higher than inferred ones.
-
----
+The run above is real output from the [demo workflow](.github/workflows/demo.yml): mnemo-api on a GitHub Actions runner with Ollama serving `qwen2.5:1.5b`.
 
 ## Quickstart
 
-### Path A — Docker + Ollama (fully free, recommended)
+Docker, with Ollama in a second container:
 
 ```bash
 git clone https://github.com/zaydmulani09/mnemo
 cd mnemo
 docker compose up -d
-
-# Pull the llama3 model the first time (~4 GB)
 docker exec mnemo-ollama ollama pull llama3
-
-# Verify everything is healthy
 curl http://localhost:8080/health
 ```
 
-### Path B — Binary (Ollama or OpenAI running separately)
+Or build the binaries (Rust stable) and point them at any OpenAI-compatible endpoint:
 
 ```bash
 cargo install --path crates/mnemo-api
+cargo install --path crates/mnemo-cli
 
-# With Ollama
 export MNEMO_LLM_BASE_URL=http://localhost:11434/v1
-mnemo-api
+export MNEMO_LLM_MODEL=qwen2.5:1.5b
+mnemo-api &
 
-# With OpenAI
-export MNEMO_LLM_BASE_URL=https://api.openai.com/v1
-export MNEMO_LLM_API_KEY=sk-...
-export MNEMO_LLM_MODEL=gpt-4o-mini
-export MNEMO_LLM_PROVIDER=openai
-mnemo-api
+mnemo-cli ingest "Priya maintains the billing service. It is written in Go and uses Postgres."
+mnemo-cli search "who owns billing?"
 ```
 
-### Path C — Python SDK
+From Python:
 
 ```bash
-pip install mnemo-sdk
+pip install "git+https://github.com/zaydmulani09/mnemo#subdirectory=sdk/python"
 ```
 
 ```python
 from mnemo import MnemoClient
 
-client = MnemoClient()  # server at http://localhost:8080
-
-# Store a memory
+client = MnemoClient()
 client.ingest("I'm building a Rust vector database called vecdb")
-
-# Get context for injection into your next LLM prompt
 print(client.get_context("what am I working on?"))
 ```
 
----
+The package named `mnemo-sdk` on PyPI is a different project. Install from this repository as shown.
+
+## How it works
+
+```
+POST /ingest   -> your LLM extracts entities and relations -> SQLite + in-memory graph (petgraph)
+POST /retrieve -> keyword match on chunks and entity names -> graph expansion -> score and rank -> context_prompt
+```
+
+1. `POST /ingest` stores the raw text as a chunk and asks the configured LLM for entities (Person, Organization, Place, Concept, Tool, Event, Document, Other), relations and a one-line summary, as JSON.
+2. Entities are deduplicated by name and type, aliases are merged, and everything is written to SQLite. The petgraph copy in memory is updated under a write lock.
+3. `POST /retrieve` splits the question into keywords (stopwords dropped), finds chunks and entity names that contain them, adds the entities linked to the top chunks, then walks the graph up to `graph_depth` hops (default 2). Entities found only through the graph score at half weight, so direct matches rank first.
+4. The response carries the ranked chunks, entities, relations and a `context_prompt` string to paste into your system prompt.
+
+Retrieval is keyword and graph based. There are no embeddings, so a question has to share at least one word with what was stored.
+
+Providers: Ollama, OpenAI, Anthropic, or any OpenAI-compatible URL (`MNEMO_LLM_PROVIDER` = `ollama`, `openai`, `anthropic` or `custom`). If the LLM is unreachable, the text is still stored and searchable; it just gets no entities.
 
 ## API Reference
 
@@ -128,46 +75,44 @@ All endpoints accept and return `application/json`. Base URL: `http://localhost:
 
 | Method | Path | Description | Request body | Response |
 |--------|------|-------------|--------------|----------|
-| `GET` | `/health` | Server + DB + LLM status | — | `HealthResponse` |
+| `GET` | `/health` | Server + DB + LLM status |, | `HealthResponse` |
 | `POST` | `/ingest` | Store text, extract entities | `IngestRequest` | `IngestResponse` |
 | `POST` | `/retrieve` | Retrieve ranked memory context | `RetrievalQuery` | `RetrievalResult` |
 | `GET` | `/entities` | List entities (paginated) | `?limit&offset` | `Entity[]` |
-| `GET` | `/entities/:id` | Get entity by UUID | — | `Entity` |
-| `DELETE` | `/entities/:id` | Delete entity (cascades) | — | `{"deleted":true}` |
+| `GET` | `/entities/:id` | Get entity by UUID |, | `Entity` |
+| `DELETE` | `/entities/:id` | Delete entity (cascades) |, | `{"deleted":true}` |
 | `GET` | `/entities/:id/neighbors` | Knowledge graph neighbors | `?depth` (max 5) | `GraphNode[]` |
 | `GET` | `/chunks` | List memory chunks (paginated) | `?limit&offset&session_id` | `MemoryChunk[]` |
-| `GET` | `/chunks/:id` | Get chunk by UUID | — | `MemoryChunk` |
-| `DELETE` | `/chunks/:id` | Delete chunk | — | `{"deleted":true}` |
-| `POST` | `/search` | Full-text search entities + chunks | `{"query","limit"}` | `{"entities","chunks"}` |
+| `GET` | `/chunks/:id` | Get chunk by UUID |, | `MemoryChunk` |
+| `DELETE` | `/chunks/:id` | Delete chunk |, | `{"deleted":true}` |
+| `POST` | `/search` | Substring search on entity names and chunk text | `{"query","limit"}` | `{"entities","chunks"}` |
 | `DELETE` | `/wipe` | Delete all memory (irreversible) | header: `X-Confirm-Wipe: true` | `{"wiped":true}` |
-| `GET` | `/stats` | Entity/chunk/graph counts + uptime | — | `StatsResponse` |
+| `GET` | `/stats` | Entity/chunk/graph counts + uptime |, | `StatsResponse` |
 
 **Key request/response types:**
 
 ```jsonc
 // IngestRequest
 {
-  "content": "string",         // required — text to store
-  "source":  "string",         // required — e.g. "chat", "email", "cli"
-  "session_id": "string|null", // optional — group related chunks
-  "metadata": {}               // optional — arbitrary JSON
+  "content": "string",         // required, text to store
+  "source":  "string",         // required, e.g. "chat", "email", "cli"
+  "session_id": "string|null", // optional, group related chunks
+  "metadata": {}               // optional, arbitrary JSON
 }
 
 // RetrievalQuery
 {
-  "text": "string",            // required — query text
-  "session_id": "string|null", // optional — filter by session
+  "text": "string",            // required, query text
+  "session_id": "string|null", // optional, filter by session
   "max_chunks": 10,            // default 10
   "max_entities": 20,          // default 20
   "min_confidence": 0.5,       // default 0.5
-  "include_graph": true,       // default true — expand via knowledge graph
-  "graph_depth": 2             // default 2 — BFS depth for graph expansion
+  "include_graph": true,       // default true, expand via knowledge graph
+  "graph_depth": 2             // default 2, BFS depth for graph expansion
 }
 ```
 
 Full endpoint documentation with curl examples: [`docs/api.md`](docs/api.md)
-
----
 
 ## Configuration
 
@@ -201,88 +146,33 @@ max_tokens = 2048
 temperature = 0.1
 ```
 
-Environment variables take precedence over TOML values. The active config source is reported in `GET /health` → `config_source`.
-
----
+Environment variables take precedence over TOML values. The active config source is reported in `GET /health` -> `config_source`.
 
 ## CLI
-
-Install:
 
 ```bash
 cargo install --path crates/mnemo-cli
 ```
 
-Usage:
-
 ```bash
-# Store a memory
-mnemo ingest "I use Neovim and prefer dark mode"
-
-# Retrieve relevant context
-mnemo search "what editor do I use?"
-
-# List all extracted entities
-mnemo entities
-
-# Show entity detail + graph neighbors
-mnemo entity <uuid> --neighbors
-
-# List memory chunks
-mnemo chunks
-
-# Server health
-mnemo health
-
-# Memory statistics
-mnemo stats
-
-# Delete everything (prompts for confirmation)
-mnemo wipe
-
-# Skip confirmation prompt
-mnemo wipe --yes
-
-# Point at a non-default server
-mnemo --server http://192.168.1.10:8080 stats
+mnemo-cli ingest "I use Neovim and prefer dark mode"
+mnemo-cli search "what editor do I use?"
+mnemo-cli entities
+mnemo-cli entity <uuid> --neighbors
+mnemo-cli chunks
+mnemo-cli health
+mnemo-cli stats
+mnemo-cli wipe
+mnemo-cli --server http://192.168.1.10:8080 stats
 ```
-
----
 
 ## Python SDK
 
-Install:
-
 ```bash
-pip install mnemo-sdk
+pip install "git+https://github.com/zaydmulani09/mnemo#subdirectory=sdk/python"
 ```
 
-See [`sdk/python/README.md`](sdk/python/README.md) for the full API reference.
-
-**Async example:**
-
-```python
-import asyncio
-from mnemo import AsyncMnemoClient
-
-async def main():
-    async with AsyncMnemoClient() as client:
-        await client.ingest(
-            "Alice is a principal engineer at Stripe working on payment infrastructure.",
-            session_id="session-001",
-        )
-        context = await client.get_context(
-            "what does Alice work on?",
-            session_id="session-001",
-        )
-        print(context)
-
-asyncio.run(main())
-```
-
-A working standalone example: [`examples/basic_usage.py`](examples/basic_usage.py)
-
----
+Sync (`MnemoClient`) and async (`AsyncMnemoClient`) clients. Reference: [sdk/python/README.md](sdk/python/README.md). A full example: [examples/basic_usage.py](examples/basic_usage.py).
 
 ## Architecture
 
@@ -291,66 +181,32 @@ Four Rust crates wired together:
 | Crate | Type | Role |
 |-------|------|------|
 | `mnemo-core` | lib | Entity extraction, graph ops, retrieval engine, DB layer |
-| `mnemo-api` | bin | Axum REST API — thin handler layer over mnemo-core |
+| `mnemo-api` | bin | Axum REST API, thin handler layer over mnemo-core |
 | `mnemo-cli` | bin | CLI tool using blocking reqwest against the API |
 | `mnemo-bench` | bin | Performance benchmarks (12 suites) |
 
 Full architecture documentation: [`docs/architecture.md`](docs/architecture.md)
 
----
-
 ## Performance
 
-Benchmarked on Apple M2, SQLite WAL mode, in-memory petgraph. Debug build numbers — release build (`--release`) is 3–5× faster.
+`cargo run --release -p mnemo-bench` on a GitHub Actions `ubuntu-latest` runner, SQLite in WAL mode, a 500-node graph fixture. Numbers from the [ci workflow](.github/workflows/ci.yml), which uploads `bench.json` on every push. They do not include the LLM call made during ingest.
 
-| Operation | Avg latency | Throughput |
-|-----------|-------------|------------|
-| Entity insert (SQLite) | ~0.12 ms | ~8,300 ops/s |
-| Entity lookup by ID | ~0.08 ms | ~12,500 ops/s |
-| Chunk insert | ~0.14 ms | ~7,100 ops/s |
-| Full-text chunk search | ~0.28 ms | ~3,500 ops/s |
-| Graph neighbor (depth=1) | ~0.21 ms | ~4,700 ops/s |
-| Graph neighbor (depth=2) | ~0.89 ms | ~1,100 ops/s |
-| Full retrieval pipeline | ~4.2 ms | ~238 ops/s |
-
-Run `cargo run -p mnemo-bench` to benchmark on your hardware.
-
----
+BENCH_TABLE
 
 ## Testing
 
-### Rust
 ```bash
-cargo test --workspace          # run all 122 tests
-make coverage                  # HTML coverage report (requires cargo-llvm-cov)
-make coverage-summary          # summary to stdout
-```
-
-### Python SDK
-```bash
+cargo test --workspace
 cd sdk/python && pytest tests/ -v
+cargo run --release -p mnemo-bench
 ```
 
-### Benchmarks
-```bash
-cargo run -p mnemo-bench                    # all 12 benchmarks
-cargo run -p mnemo-bench -- --filter graph  # graph benchmarks only
-cargo run -p mnemo-bench -- --json out.json # save results to JSON
-```
-
-Current test counts: **122 Rust tests** · **21 Python tests** · **12 benchmarks**
-
----
+124 Rust tests and 21 Python tests. CI runs the Rust tests, the benchmarks and a Docker build on every push.
 
 ## Contributing
 
-PRs welcome. Please run `make fmt && make lint` before submitting.
-Open an issue first for large changes.
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for full setup instructions, code style guide, and how to add a new LLM provider.
-
----
+Run `make fmt && make lint` before a PR, and open an issue first for large changes. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE)
+MIT, see [LICENSE](LICENSE).

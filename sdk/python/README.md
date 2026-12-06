@@ -9,7 +9,7 @@ Python client for **mnemo** — a local-first AI memory layer that extracts enti
 ## Install
 
 ```bash
-pip install mnemo-sdk
+pip install "git+https://github.com/zaydmulani09/mnemo#subdirectory=sdk/python"
 ```
 
 ## Quickstart

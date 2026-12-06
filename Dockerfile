@@ -1,5 +1,5 @@
 # ── Stage 1: Builder ──────────────────────────────────────────────────────────
-FROM rust:1.78-slim AS builder
+FROM rust:1-slim AS builder
 
 # Install musl tools for static binary
 RUN apt-get update && apt-get install -y \

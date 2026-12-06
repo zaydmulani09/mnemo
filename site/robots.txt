@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://zaydmulani09.github.io/mnemo/sitemap.xml

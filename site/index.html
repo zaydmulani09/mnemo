@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mnemo: local memory server for LLM apps (Rust, SQLite, Ollama)</title>
+<meta name="description" content="mnemo stores what your LLM app hears as a knowledge graph in SQLite and returns a ranked context block for the next prompt. One Rust binary, works with Ollama, OpenAI or Anthropic. MIT.">
+<link rel="canonical" href="https://zaydmulani09.github.io/mnemo/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="mnemo">
+<meta property="og:title" content="mnemo: local memory server for LLM apps">
+<meta property="og:description" content="Send it text, get back ranked context for your next prompt. Entities and relations in SQLite, extracted by your own LLM. Rust, MIT.">
+<meta property="og:url" content="https://zaydmulani09.github.io/mnemo/">
+<meta property="og:image" content="https://zaydmulani09.github.io/mnemo/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="mnemo: local memory server for LLM apps">
+<meta name="twitter:description" content="Send it text, get back ranked context for your next prompt. Entities and relations in SQLite, extracted by your own LLM. Rust, MIT.">
+<meta name="twitter:image" content="https://zaydmulani09.github.io/mnemo/og.png">
+<meta name="theme-color" content="#0d1117">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1117'/%3E%3Ccircle cx='10' cy='11' r='3.2' fill='%237ee787'/%3E%3Ccircle cx='22' cy='11' r='3.2' fill='%2379c0ff'/%3E%3Ccircle cx='16' cy='22' r='3.2' fill='%23d2a8ff'/%3E%3Cpath d='M10 11L22 11L16 22Z' fill='none' stroke='%238b949e' stroke-width='1.4'/%3E%3C/svg%3E">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"mnemo","description":"Local memory server for LLM apps. Extracts entities and relations with your own LLM, stores them as a knowledge graph in SQLite, and returns a ranked context block for the next prompt.","url":"https://zaydmulani09.github.io/mnemo/","applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","programmingLanguage":"Rust","license":"https://opensource.org/licenses/MIT","codeRepository":"https://github.com/zaydmulani09/mnemo","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Zayd Mulani","url":"https://github.com/zaydmulani09"}}</script>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--fg:#e6edf3;--dim:#8b949e;--green:#7ee787;--blue:#79c0ff;--violet:#d2a8ff;--mono:ui-monospace,SFMono-Regular,"Cascadia Code",Menlo,Consolas,monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 var(--sans)}
+a{color:var(--blue);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:960px;margin:0 auto;padding:0 24px}
+header{border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;justify-content:space-between;height:60px}
+.logo{font:600 18px var(--mono);color:var(--fg)}
+.logo b{color:var(--green);font-weight:600}
+nav a{margin-left:22px;color:var(--dim);font-size:15px}
+.hero{padding:72px 0 40px}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.12;margin:0 0 20px;letter-spacing:-.02em;max-width:820px}
+.lede{color:var(--dim);font-size:19px;max-width:700px;margin:0 0 30px}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-block;padding:11px 18px;border-radius:8px;font-weight:600;font-size:15px;border:1px solid var(--line);color:var(--fg)}
+.btn.primary{background:var(--green);border-color:var(--green);color:#0d1117}
+.btn:hover{text-decoration:none;filter:brightness(1.1)}
+.shot{margin:24px 0 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}
+.shot img{display:block;width:100%;height:auto}
+.cap{color:var(--dim);font-size:14px;margin:10px 0 0}
+section{padding:56px 0;border-top:1px solid var(--line)}
+h2{font-size:26px;margin:0 0 22px;letter-spacing:-.01em}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;counter-reset:s;padding:0;margin:0;list-style:none}
+.steps li{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;font-size:15px;color:var(--dim)}
+.steps li:before{counter-increment:s;content:counter(s);display:block;font:600 14px var(--mono);color:var(--violet);margin-bottom:8px}
+.steps strong{color:var(--fg);display:block;margin-bottom:4px;font-size:16px}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;overflow-x:auto;font:14px/1.6 var(--mono);margin:0 0 18px}
+code{font-family:var(--mono);font-size:.92em}
+.c{color:var(--dim)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-weight:500}
+td.n{font-family:var(--mono);text-align:right}
+th.n{text-align:right}
+.note{color:var(--dim);font-size:15px;max-width:720px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:28px}
+.two h3{margin:0 0 8px;font-size:17px}
+.two p{margin:0;color:var(--dim);font-size:15px}
+footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--dim);font-size:14px}
+footer .row{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <a class="logo" href="./">mne<b>mo</b></a>
+    <nav><a href="#how">How it works</a><a href="#start">Quickstart</a><a href="https://github.com/zaydmulani09/mnemo">GitHub</a></nav>
+  </div>
+</header>
+<main>
+  <div class="wrap hero">
+    <h1>Memory for your LLM app, in one local binary.</h1>
+    <p class="lede">mnemo is a small HTTP server. Send it text, and your own LLM pulls out the people, tools and places in it. mnemo keeps them in SQLite as a graph and returns a ranked context block to paste into the next prompt. Written in Rust, MIT licensed, works with Ollama.</p>
+    <div class="cta">
+      <a class="btn primary" href="#start">Quickstart</a>
+      <a class="btn" href="https://github.com/zaydmulani09/mnemo">Source on GitHub</a>
+    </div>
+    <figure class="shot">
+      <img src="demo.png" width="1600" height="1000" alt="Terminal: mnemo-cli ingests two notes about a billing service, then answers who owns billing and where it runs, listing six entities and both notes">
+    </figure>
+    <p class="cap">Real output from the project's demo workflow: mnemo-api on a GitHub Actions runner, entity extraction by <code>qwen2.5:1.5b</code> through Ollama.</p>
+  </div>
+
+  <section id="how">
+    <div class="wrap">
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li><strong>Ingest</strong><code>POST /ingest</code> stores the text and asks your LLM for entities, relations and a one-line summary as JSON.</li>
+        <li><strong>Store</strong>Entities are merged by name and type and written to SQLite. An in-memory petgraph copy tracks the relations.</li>
+        <li><strong>Retrieve</strong><code>POST /retrieve</code> matches the question's keywords against notes and entity names, then walks the graph up to 2 hops.</li>
+        <li><strong>Prompt</strong>The response includes a <code>context_prompt</code> string with the top notes, entities and relations.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="wrap">
+      <h2>Quickstart</h2>
+<pre><span class="c"># Docker, with Ollama in a second container</span>
+git clone https://github.com/zaydmulani09/mnemo
+cd mnemo
+docker compose up -d
+docker exec mnemo-ollama ollama pull llama3
+curl http://localhost:8080/health</pre>
+<pre><span class="c"># or build it (Rust stable) and use any OpenAI-compatible endpoint</span>
+cargo install --path crates/mnemo-api
+cargo install --path crates/mnemo-cli
+export MNEMO_LLM_BASE_URL=http://localhost:11434/v1
+export MNEMO_LLM_MODEL=qwen2.5:1.5b
+mnemo-api &amp;
+mnemo-cli ingest "Priya maintains the billing service."
+mnemo-cli search "who owns billing?"</pre>
+<pre><span class="c"># Python client</span>
+pip install "git+https://github.com/zaydmulani09/mnemo#subdirectory=sdk/python"</pre>
+      <p class="note">13 REST endpoints, a CLI, and sync and async Python clients. Full reference in the <a href="https://github.com/zaydmulani09/mnemo#api-reference">README</a>.</p>
+    </div>
+  </section>
+
+  <section id="numbers">
+    <div class="wrap">
+      <h2>Measured, not estimated</h2>
+      <table>
+        <thead><tr><th>Operation</th><th class="n">Avg</th><th class="n">p95</th></tr></thead>
+        <tbody>BENCH_ROWS</tbody>
+      </table>
+      <p class="note">From <code>mnemo-bench</code>, release build, on a GitHub Actions <code>ubuntu-latest</code> runner with a 500-node graph. CI reruns it on every push. These times exclude the LLM call made during ingest, which depends on your model.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap two">
+      <div><h3>What it is good at</h3><p>Keeping facts about people, projects and tools across sessions for an app you build yourself, with the data in one SQLite file you can open, back up or delete with <code>DELETE /wipe</code>.</p></div>
+      <div><h3>What it does not do</h3><p>There are no embeddings. Retrieval is keyword and graph based, so a question needs at least one word in common with what was stored. If the LLM is down, text is still stored and searchable, with no entities.</p></div>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap row">
+    <span>mnemo is MIT licensed. Made by <a href="https://github.com/zaydmulani09">Zayd Mulani</a>.</span>
+    <span>Also by the author: <a href="https://plainspoken-app.vercel.app">Plainspoken</a>, which rewrites AI-sounding text and checks that every claim survives.</span>
+  </div>
+</footer>
+</body>
+</html>

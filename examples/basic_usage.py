@@ -18,7 +18,7 @@ Prerequisites:
        docker compose up -d
 
   2. Install the SDK:
-       pip install mnemo-sdk
+       pip install "git+https://github.com/zaydmulani09/mnemo#subdirectory=sdk/python"
      or (from repo root):
        pip install -e sdk/python
 
@@ -33,7 +33,7 @@ try:
     from mnemo.exceptions import MnemoConnectionError, MnemoNotFoundError
 except ImportError:
     print("ERROR: mnemo SDK not installed.")
-    print("       Run: pip install mnemo-sdk")
+    print("       Run: pip install "git+https://github.com/zaydmulani09/mnemo#subdirectory=sdk/python"")
     print("       Or:  pip install -e sdk/python  (from repo root)")
     sys.exit(1)
 
