@@ -91,6 +91,10 @@ fn clamp01(v: f32) -> f32 {
     v.max(0.0).min(1.0)
 }
 
+fn unknown_score() -> f32 {
+    0.5
+}
+
 #[derive(Deserialize)]
 struct RawExtractionResult {
     #[serde(default)]
@@ -108,7 +112,7 @@ struct RawEntity {
     aliases: Vec<String>,
     #[serde(default)]
     attributes: Value,
-    #[serde(default)]
+    #[serde(default = "unknown_score")]
     confidence: f32,
     #[serde(default)]
     mention_text: String,
@@ -119,7 +123,7 @@ struct RawRelation {
     from_entity: String,
     to_entity: String,
     relation_type: String,
-    #[serde(default)]
+    #[serde(default = "unknown_score")]
     weight: f32,
     #[serde(default)]
     attributes: Value,
@@ -274,6 +278,14 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_missing_scores_default_to_half() {
+        let json = r#"{"entities":[{"name":"Priya","entity_type":"Person"}],"relations":[{"from_entity":"Priya","to_entity":"billing","relation_type":"maintains"}],"summary":"x"}"#;
+        let result = parse_extraction_response(json).unwrap();
+        assert!((result.entities[0].confidence - 0.5).abs() < f32::EPSILON);
+        assert!((result.relations[0].weight - 0.5).abs() < f32::EPSILON);
+    }
+
+    #[test]
     fn test_parse_missing_summary() {
         let json = r#"{"entities": [], "relations": []}"#;
         let result = parse_extraction_response(json).unwrap();
@@ -330,7 +342,6 @@ mod tests {
 
     #[test]
     fn test_parse_relation_with_missing_weight() {
-        // weight field absent → serde default → f32::default() = 0.0 → clamp01 = 0.0
         let json = r#"{
             "entities": [
                 {"name":"X","entity_type":"Person","aliases":[],"attributes":{},"confidence":0.9,"mention_text":"X"},
@@ -341,8 +352,8 @@ mod tests {
         }"#;
         let result = parse_extraction_response(json).unwrap();
         assert_eq!(result.relations.len(), 1);
-        assert!((result.relations[0].weight - 0.0).abs() < f32::EPSILON,
-            "missing weight should default to 0.0, got {}", result.relations[0].weight);
+        assert!((result.relations[0].weight - 0.5).abs() < f32::EPSILON,
+            "missing weight should default to 0.5, got {}", result.relations[0].weight);
     }
 
     #[test]
