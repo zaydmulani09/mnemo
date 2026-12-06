@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My memory server returned nothing for real questions. Here is the fix.</title>
+<meta name="description" content="mnemo searched SQLite with the whole question as one LIKE pattern, so natural questions matched nothing. How a CI test with Ollama found it, the keyword fix, its 4 ms cost, and two smaller bugs.">
+<link rel="canonical" href="https://zaydmulani09.github.io/mnemo/blog/keyword-retrieval/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="My memory server returned nothing for real questions. Here is the fix.">
+<meta property="og:description" content="mnemo searched SQLite with the whole question as one LIKE pattern, so natural questions matched nothing. How a CI test with Ollama found it, the keyword fix, its 4 ms cost, and two smaller bugs.">
+<meta property="og:url" content="https://zaydmulani09.github.io/mnemo/blog/keyword-retrieval/">
+<meta property="og:image" content="https://zaydmulani09.github.io/mnemo/og.png">
+<meta property="article:published_time" content="2026-12-06">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="My memory server returned nothing for real questions. Here is the fix.">
+<meta name="twitter:description" content="mnemo searched SQLite with the whole question as one LIKE pattern, so natural questions matched nothing. How a CI test with Ollama found it, the keyword fix, its 4 ms cost, and two smaller bugs.">
+<meta name="twitter:image" content="https://zaydmulani09.github.io/mnemo/og.png">
+<meta name="theme-color" content="#0d1117">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"My memory server returned nothing for real questions. Here is the fix.","description":"mnemo searched SQLite with the whole question as one LIKE pattern, so natural questions matched nothing. How a CI test with Ollama found it, the keyword fix, its 4 ms cost, and two smaller bugs.","datePublished":"2026-12-06","dateModified":"2026-12-06","url":"https://zaydmulani09.github.io/mnemo/blog/keyword-retrieval/","mainEntityOfPage":"https://zaydmulani09.github.io/mnemo/blog/keyword-retrieval/","image":"https://zaydmulani09.github.io/mnemo/og.png","author":{"@type":"Person","name":"Zayd Mulani","url":"https://github.com/zaydmulani09"},"about":{"@type":"SoftwareApplication","name":"mnemo","url":"https://zaydmulani09.github.io/mnemo/"}}</script>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--fg:#e6edf3;--dim:#8b949e;--green:#7ee787;--blue:#79c0ff;--mono:ui-monospace,SFMono-Regular,"Cascadia Code",Menlo,Consolas,monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:18px/1.7 var(--sans)}
+a{color:var(--blue)}header{border-bottom:1px solid var(--line)}
+.bar{max-width:760px;margin:0 auto;padding:0 24px;height:60px;display:flex;align-items:center;justify-content:space-between}
+.logo{font:600 18px var(--mono);color:var(--fg);text-decoration:none}.logo b{color:var(--green)}
+nav a{margin-left:20px;color:var(--dim);font-size:15px;text-decoration:none}
+article{max-width:760px;margin:0 auto;padding:48px 24px 72px}
+h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0 0 10px;letter-spacing:-.02em}
+.meta{color:var(--dim);font-size:15px;margin:0 0 36px}
+h2{font-size:24px;margin:44px 0 12px}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font:14px/1.55 var(--mono)}
+code{font-family:var(--mono);font-size:.88em}p code,li code{background:var(--panel);padding:2px 5px;border-radius:5px}
+table{border-collapse:collapse;width:100%;font-size:16px}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+td:not(:first-child),th:not(:first-child){text-align:right;font-family:var(--mono)}
+footer{max-width:760px;margin:0 auto;padding:24px;border-top:1px solid var(--line);color:var(--dim);font-size:15px}
+</style>
+</head>
+<body>
+<header><div class="bar"><a class="logo" href="../../">mne<b>mo</b></a><nav><a href="../../">Home</a><a href="https://github.com/zaydmulani09/mnemo">GitHub</a></nav></div></header>
+<article>
+<h1>My memory server returned nothing for real questions. Here is the fix.</h1>
+<p class="meta">Zayd Mulani, December 6, 2026</p>
+<p>mnemo is a memory server for LLM apps that I wrote in Rust. You POST text to it, your own LLM pulls out the entities and relations, mnemo stores them in SQLite, and later you ask it a question and get back a context block for your next prompt.</p>
+<p>For months the README said retrieval took &quot;under 50ms&quot;. That was true. It was also true that for most questions a person would actually type, it returned nothing.</p>
+<p>This post is about how I found that, the fix, and two smaller bugs the same test turned up.</p>
+<h2>The test that found it</h2>
+<p>mnemo had 122 Rust tests and a benchmark suite, and none of them ran the server against a real model with a real question. So I added a GitHub Actions workflow that does exactly that:</p>
+<ol>
+<li>Install Ollama on the runner and pull <code>qwen2.5:1.5b</code>.</li>
+<li>Start <code>mnemo-api</code>.</li>
+<li>Ingest two notes with the CLI:<ul>
+<li>&quot;Priya maintains the billing service. It is written in Go and uses Postgres.&quot;</li>
+<li>&quot;The billing service moved from AWS to Hetzner in March.&quot;</li>
+</ul>
+</li>
+<li>Ask: &quot;who owns billing and where does it run?&quot;</li>
+</ol>
+<p>Ingest worked. The model extracted 4 entities from the first note and 2 from the second. Then the search printed:</p>
+<pre><code>No memories found for this query.
+</code></pre>
+<h2>The bug: one LIKE for the whole question</h2>
+<p>Retrieval starts by finding candidate chunks and entities. This was the chunk query:</p>
+<pre><code class="language-rust">pub async fn search_chunks_by_content(&amp;self, query: &amp;str, limit: i64) -&gt; Result&lt;Vec&lt;MemoryChunk&gt;&gt; {
+    let pattern = format!(&quot;%{}%&quot;, query);
+    let rows = sqlx::query(&quot;SELECT * FROM memory_chunks WHERE content LIKE ? LIMIT ?&quot;)
+        .bind(&amp;pattern)
+        .bind(limit)
+        .fetch_all(&amp;self.pool)
+        .await?;
+    rows.iter().map(|r| row_to_chunk(r)).collect()
+}
+</code></pre>
+<p>The whole question went in as a single substring. &quot;who owns billing and where does it run?&quot; only matches a note that contains that exact sentence. Entity search had the same shape against entity names.</p>
+<p>The unit tests passed because they searched for single words like <code>&quot;Rust&quot;</code> and <code>&quot;Alice&quot;</code>. The benchmark passed because it measured speed, not whether anything came back.</p>
+<h2>The fix: keywords, then the same queries</h2>
+<p>I did not want to add embeddings for this. mnemo&#39;s selling point is one binary and one SQLite file, and the graph already does the job of connecting related facts. The fix was to stop treating the question as a phrase.</p>
+<pre><code class="language-rust">const MAX_TERMS: usize = 8;
+
+pub fn keywords(text: &amp;str) -&gt; Vec&lt;String&gt; {
+    let mut out: Vec&lt;String&gt; = Vec::new();
+    for word in text.split(|c: char| !c.is_alphanumeric()) {
+        let w = word.to_lowercase();
+        if w.chars().count() &lt; 3 || STOPWORDS.contains(&amp;w.as_str()) || out.contains(&amp;w) {
+            continue;
+        }
+        out.push(w);
+    }
+    out
+}
+</code></pre>
+<p><code>STOPWORDS</code> is a list of 69 question and filler words (&quot;who&quot;, &quot;where&quot;, &quot;does&quot;, &quot;the&quot;). For the test question this returns <code>[&quot;owns&quot;, &quot;billing&quot;, &quot;run&quot;]</code>. Retrieval then runs the existing LIKE query for the full question and for each keyword (at most 8), and merges the results by id:</p>
+<pre><code class="language-rust">for term in &amp;terms {
+    for chunk in self.db.search_chunks_by_content(term, 50).await? {
+        let score = score_chunk(&amp;chunk, query);
+        chunk_map.entry(chunk.id).or_insert(ScoredChunk { chunk, score });
+    }
+}
+</code></pre>
+<p>Scoring did not change much. A chunk starts at 0.5, gains 0.1 per matching keyword (capped at 0.4), 0.1 if it is less than a day old or 0.05 if less than a week, and 0.15 if it is from the same session. An entity scores half its extraction confidence, plus 0.3 if its full name is in the question or 0.2 if one keyword is in its name, plus a little for how many sources mention it. Entities reached only by walking the graph score at half weight, so direct matches rank first. The default cutoff is 0.5.</p>
+<p>There is now a test for the case that failed:</p>
+<pre><code class="language-rust">let result = engine
+    .retrieve(&amp;default_query(&quot;who owns billing and where does it run?&quot;))
+    .await
+    .unwrap();
+assert_eq!(result.chunks.len(), 2);
+assert!(result.entities.iter().any(|e| e.name == &quot;billing service&quot;));
+</code></pre>
+<p>After the fix, the same workflow returns both notes, all 6 entities and the relations between them.</p>
+<h2>Cost of the fix</h2>
+<p>More queries means slower retrieval. From <code>mnemo-bench</code>, release build, on a GitHub Actions <code>ubuntu-latest</code> runner with a 500-node graph:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th align="right">Before</th>
+<th align="right">After</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Full retrieval pipeline, avg</td>
+<td align="right">0.80 ms</td>
+<td align="right">4.21 ms</td>
+</tr>
+<tr>
+<td>Full retrieval pipeline, p95</td>
+<td align="right">0.87 ms</td>
+<td align="right">4.61 ms</td>
+</tr>
+</tbody></table>
+<p>Four milliseconds is still small next to the LLM call the answer is going into, and returning the right notes is the point of the thing. CI now uploads these numbers on every push, so the README table comes from a file instead of from memory.</p>
+<h2>Bug two: every confidence came back as 0</h2>
+<p>The extraction prompt includes a JSON schema for the model to follow. It contained:</p>
+<pre><code class="language-json">&quot;confidence&quot;: 0.0,
+&quot;weight&quot;: 0.0,
+</code></pre>
+<p>The 1.5B model copied those values, so every entity came back with confidence 0.00. I changed the examples to 0.9 and 0.8 and added a sentence asking the model to pick its own number. The next 1.5B run copied 0.90 for most entities instead.</p>
+<p>Then I tried <code>qwen2.5:3b</code>, and it was 0.00 again. This time the model had left the field out, and the parser used <code>#[serde(default)]</code>, which for an <code>f32</code> means 0. A missing score now defaults to 0.5 (struct trimmed to the relevant fields):</p>
+<pre><code class="language-rust">fn unknown_score() -&gt; f32 {
+    0.5
+}
+
+#[derive(Deserialize)]
+struct RawEntity {
+    name: String,
+    #[serde(default = &quot;unknown_score&quot;)]
+    confidence: f32,
+}
+</code></pre>
+<p>Two lessons: small models copy example values, so write anything you do not want copied as a description; and a default of zero for a field the model may skip is a decision, not a neutral choice.</p>
+<h2>Bug three: the Docker quickstart did not build</h2>
+<p>The README&#39;s first quickstart was <code>docker compose up -d</code>. The new CI job that builds the image failed:</p>
+<pre><code>feature `edition2024` is required
+... this version of Cargo (1.78.0)
+</code></pre>
+<p>The Dockerfile pinned <code>rust:1.78-slim</code>, and a dependency now needs a newer Cargo. Moving to <code>rust:1-slim</code> fixed that. The build targets <code>x86_64-unknown-linux-musl</code> for a static binary in a <code>scratch</code> image, so I also switched <code>reqwest</code> from the default native TLS to <code>rustls-tls</code>, which keeps OpenSSL out of the musl build. CI now builds the image and checks that <code>/health</code> answers.</p>
+<h2>What mnemo is not</h2>
+<p>There are no embeddings. A question has to share at least one word with what was stored, after stopwords are removed. &quot;Who runs payments?&quot; will not find a note that only says &quot;billing&quot;. If you need that, mnemo is the wrong tool, or you can put your own embedding search in front of it and pass mnemo the words that matched.</p>
+<h2>Takeaways</h2>
+<ul>
+<li>A test that sends a sentence a person would type is worth more than ten that send one word.</li>
+<li>Benchmarks measure speed. They do not tell you whether the result is empty.</li>
+<li>If a doc says &quot;under 50 ms&quot;, have CI produce the number.</li>
+</ul>
+<p>mnemo is MIT licensed: <a href="https://github.com/zaydmulani09/mnemo">github.com/zaydmulani09/mnemo</a>. The demo workflow and the benchmark job are in <code>.github/workflows/</code>.</p>
+
+</article>
+<footer>mnemo is MIT licensed. <a href="../../">Project page</a> · <a href="https://github.com/zaydmulani09/mnemo">Source</a></footer>
+</body>
+</html>

@@ -39,7 +39,7 @@ h1{font-size:clamp(32px,5vw,50px);line-height:1.12;margin:0 0 20px;letter-spacin
 .btn{display:inline-block;padding:11px 18px;border-radius:8px;font-weight:600;font-size:15px;border:1px solid var(--line);color:var(--fg)}
 .btn.primary{background:var(--green);border-color:var(--green);color:#0d1117}
 .btn:hover{text-decoration:none;filter:brightness(1.1)}
-.shot{margin:24px 0 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}
+.shot{margin:24px auto 0;max-width:720px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}
 .shot img{display:block;width:100%;height:auto}
 .cap{color:var(--dim);font-size:14px;margin:10px 0 0}
 section{padding:56px 0;border-top:1px solid var(--line)}
@@ -80,9 +80,9 @@ footer .row{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
       <a class="btn" href="https://github.com/zaydmulani09/mnemo">Source on GitHub</a>
     </div>
     <figure class="shot">
-      <img src="demo.png" width="1600" height="1000" alt="Terminal: mnemo-cli ingests two notes about a billing service, then answers who owns billing and where it runs, listing six entities and both notes">
+      <img src="demo.png" width="1720" height="2460" alt="Terminal: mnemo-cli ingests two notes about a billing service, then answers who owns billing and where it runs, listing six entities and both notes">
     </figure>
-    <p class="cap">Real output from the project's demo workflow: mnemo-api on a GitHub Actions runner, entity extraction by <code>qwen2.5:1.5b</code> through Ollama.</p>
+    <p class="cap">Real output from the project's demo workflow: mnemo-api on a GitHub Actions runner, entity extraction by <code>qwen2.5:3b</code> through Ollama.</p>
   </div>
 
   <section id="how">
@@ -110,7 +110,7 @@ curl http://localhost:8080/health</pre>
 cargo install --path crates/mnemo-api
 cargo install --path crates/mnemo-cli
 export MNEMO_LLM_BASE_URL=http://localhost:11434/v1
-export MNEMO_LLM_MODEL=qwen2.5:1.5b
+export MNEMO_LLM_MODEL=qwen2.5:3b
 mnemo-api &amp;
 mnemo-cli ingest "Priya maintains the billing service."
 mnemo-cli search "who owns billing?"</pre>
@@ -125,9 +125,9 @@ pip install "git+https://github.com/zaydmulani09/mnemo#subdirectory=sdk/python"<
       <h2>Measured, not estimated</h2>
       <table>
         <thead><tr><th>Operation</th><th class="n">Avg</th><th class="n">p95</th></tr></thead>
-        <tbody>BENCH_ROWS</tbody>
+        <tbody><tr><td>Insert entity (SQLite)</td><td class="n">0.43 ms</td><td class="n">0.53 ms</td></tr><tr><td>Get entity by id</td><td class="n">44.9 µs</td><td class="n">52.9 µs</td></tr><tr><td>Insert chunk</td><td class="n">0.24 ms</td><td class="n">0.30 ms</td></tr><tr><td>Search chunks</td><td class="n">0.11 ms</td><td class="n">0.13 ms</td></tr><tr><td>Upsert relation</td><td class="n">0.20 ms</td><td class="n">0.27 ms</td></tr><tr><td>Graph neighbors, depth 2</td><td class="n">0.3 µs</td><td class="n">0.3 µs</td></tr><tr><td>Graph shortest path</td><td class="n">9.7 µs</td><td class="n">10.5 µs</td></tr><tr><td>Full retrieval pipeline</td><td class="n">4.21 ms</td><td class="n">4.61 ms</td></tr></tbody>
       </table>
-      <p class="note">From <code>mnemo-bench</code>, release build, on a GitHub Actions <code>ubuntu-latest</code> runner with a 500-node graph. CI reruns it on every push. These times exclude the LLM call made during ingest, which depends on your model.</p>
+      <p class="note">From <code>mnemo-bench</code>, release build, on a GitHub Actions <code>ubuntu-latest</code> runner with a 500-node graph. CI reruns it on every push. These times exclude the LLM call made during ingest, which depends on your model. Why retrieval went from 0.8 ms to 4.2 ms: <a href="blog/keyword-retrieval/">the search returned nothing for real questions</a>.</p>
     </div>
   </section>
 

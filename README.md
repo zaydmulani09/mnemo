@@ -9,7 +9,7 @@ Website: https://zaydmulani09.github.io/mnemo/
 
 ![mnemo-cli storing two notes and answering a question from them](docs/demo.png)
 
-The run above is real output from the [demo workflow](.github/workflows/demo.yml): mnemo-api on a GitHub Actions runner with Ollama serving `qwen2.5:1.5b`.
+The run above is real output from the [demo workflow](.github/workflows/demo.yml): mnemo-api on a GitHub Actions runner with Ollama serving `qwen2.5:3b`.
 
 ## Quickstart
 
@@ -30,7 +30,7 @@ cargo install --path crates/mnemo-api
 cargo install --path crates/mnemo-cli
 
 export MNEMO_LLM_BASE_URL=http://localhost:11434/v1
-export MNEMO_LLM_MODEL=qwen2.5:1.5b
+export MNEMO_LLM_MODEL=qwen2.5:3b
 mnemo-api &
 
 mnemo-cli ingest "Priya maintains the billing service. It is written in Go and uses Postgres."
@@ -191,7 +191,16 @@ Full architecture documentation: [`docs/architecture.md`](docs/architecture.md)
 
 `cargo run --release -p mnemo-bench` on a GitHub Actions `ubuntu-latest` runner, SQLite in WAL mode, a 500-node graph fixture. Numbers from the [ci workflow](.github/workflows/ci.yml), which uploads `bench.json` on every push. They do not include the LLM call made during ingest.
 
-BENCH_TABLE
+| Operation | Avg | p95 |
+|---|---:|---:|
+| Insert entity (SQLite) | 0.43 ms | 0.53 ms |
+| Get entity by id | 44.9 µs | 52.9 µs |
+| Insert chunk | 0.24 ms | 0.30 ms |
+| Search chunks | 0.11 ms | 0.13 ms |
+| Upsert relation | 0.20 ms | 0.27 ms |
+| Graph neighbors, depth 2 | 0.3 µs | 0.3 µs |
+| Graph shortest path | 9.7 µs | 10.5 µs |
+| Full retrieval pipeline | 4.21 ms | 4.61 ms |
 
 ## Testing
 
@@ -201,7 +210,7 @@ cd sdk/python && pytest tests/ -v
 cargo run --release -p mnemo-bench
 ```
 
-124 Rust tests and 21 Python tests. CI runs the Rust tests, the benchmarks and a Docker build on every push.
+125 Rust tests and 21 Python tests. CI runs the Rust tests, the benchmarks and a Docker build on every push.
 
 ## Contributing
 
