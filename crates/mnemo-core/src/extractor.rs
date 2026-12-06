@@ -20,7 +20,7 @@ const EXTRACTION_SCHEMA: &str = r#"Required JSON schema:
       "entity_type": "Person|Organization|Place|Concept|Tool|Event|Document|Other",
       "aliases": ["string"],
       "attributes": {"key": "value"},
-      "confidence": 0.0,
+      "confidence": 0.9,
       "mention_text": "string — exact text from input"
     }
   ],
@@ -29,12 +29,13 @@ const EXTRACTION_SCHEMA: &str = r#"Required JSON schema:
       "from_entity": "string — entity name",
       "to_entity": "string — entity name",
       "relation_type": "string — snake_case verb phrase e.g. works_at",
-      "weight": 0.0,
+      "weight": 0.8,
       "attributes": {}
     }
   ],
   "summary": "string"
-}"#;
+}
+Set confidence and weight to a number between 0 and 1 that says how sure you are; do not copy the example values."#;
 
 pub struct Extractor {
     provider: LlmProvider,
