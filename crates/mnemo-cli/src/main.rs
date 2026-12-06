@@ -304,10 +304,21 @@ fn cmd_search(client: &ApiClient, query: String, limit: usize, no_graph: bool, r
             }
             println!();
             println!("RELATIONSHIPS ({})", result.relations.len());
+            let name_of = |id: &uuid::Uuid| {
+                result
+                    .entities
+                    .iter()
+                    .find(|e| &e.id == id)
+                    .map(|e| e.name.clone())
+                    .unwrap_or_else(|| id.to_string())
+            };
             for r in &result.relations {
                 println!(
                     "  • {} —[{}]→ {} (weight: {:.2})",
-                    r.from_entity_id, r.relation_type, r.to_entity_id, r.weight
+                    name_of(&r.from_entity_id),
+                    r.relation_type,
+                    name_of(&r.to_entity_id),
+                    r.weight
                 );
             }
             println!();
@@ -315,8 +326,8 @@ fn cmd_search(client: &ApiClient, query: String, limit: usize, no_graph: bool, r
             for chunk in &result.chunks {
                 let date = chunk.created_at.format("%Y-%m-%d").to_string();
                 println!("  [{} | {}]", chunk.source, date);
-                let preview = if chunk.content.len() > 200 {
-                    format!("{}...", &chunk.content[..200])
+                let preview = if chunk.content.chars().count() > 200 {
+                    format!("{}...", chunk.content.chars().take(200).collect::<String>())
                 } else {
                     chunk.content.clone()
                 };
