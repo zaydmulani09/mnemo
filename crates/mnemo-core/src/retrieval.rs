@@ -30,9 +30,13 @@ impl RetrievalEngine {
         // Stage 1 — chunk retrieval
         let mut chunk_map: HashMap<Uuid, ScoredChunk> = HashMap::new();
 
-        for chunk in self.db.search_chunks_by_content(&query.text, 50).await? {
-            let score = score_chunk(&chunk, query);
-            chunk_map.insert(chunk.id, ScoredChunk { chunk, score });
+        let terms = search_terms(&query.text);
+
+        for term in &terms {
+            for chunk in self.db.search_chunks_by_content(term, 50).await? {
+                let score = score_chunk(&chunk, query);
+                chunk_map.entry(chunk.id).or_insert(ScoredChunk { chunk, score });
+            }
         }
 
         if let Some(session_id) = &query.session_id {
@@ -46,9 +50,11 @@ impl RetrievalEngine {
         // Stage 2 — entity retrieval
         let mut entity_map: HashMap<Uuid, ScoredEntity> = HashMap::new();
 
-        for entity in self.db.search_entities_by_name(&query.text, 50).await? {
-            let score = score_entity(&entity, query);
-            entity_map.insert(entity.id, ScoredEntity { entity, score });
+        for term in &terms {
+            for entity in self.db.search_entities_by_name(term, 50).await? {
+                let score = score_entity(&entity, query);
+                entity_map.entry(entity.id).or_insert(ScoredEntity { entity, score });
+            }
         }
 
         let mut sorted_chunks: Vec<&ScoredChunk> = chunk_map.values().collect();
@@ -151,14 +157,48 @@ impl RetrievalEngine {
     }
 }
 
+const STOPWORDS: &[&str] = &[
+    "the", "and", "for", "are", "was", "were", "with", "that", "this", "these", "those", "from",
+    "what", "which", "who", "whom", "whose", "where", "when", "why", "how", "does", "did", "doing",
+    "has", "have", "had", "can", "could", "should", "would", "will", "shall", "about", "into",
+    "onto", "than", "then", "there", "their", "them", "they", "you", "your", "our", "ours", "its",
+    "his", "her", "hers", "him", "she", "not", "any", "all", "some", "out", "use", "uses", "used",
+    "tell", "know", "get", "got", "also", "just", "very", "been", "being",
+];
+
+const MAX_TERMS: usize = 8;
+
+pub fn keywords(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for word in text.split(|c: char| !c.is_alphanumeric()) {
+        let w = word.to_lowercase();
+        if w.chars().count() < 3 || STOPWORDS.contains(&w.as_str()) || out.contains(&w) {
+            continue;
+        }
+        out.push(w);
+    }
+    out
+}
+
+fn search_terms(text: &str) -> Vec<String> {
+    let full = text.trim().to_string();
+    let mut terms = vec![full.clone()];
+    for k in keywords(text).into_iter().take(MAX_TERMS) {
+        if k != full.to_lowercase() {
+            terms.push(k);
+        }
+    }
+    terms.retain(|t| !t.is_empty());
+    terms
+}
+
 fn score_chunk(chunk: &MemoryChunk, query: &RetrievalQuery) -> f32 {
     let mut score = 0.5_f32;
 
     let content_lower = chunk.content.to_lowercase();
-    let overlap = query
-        .text
-        .split_whitespace()
-        .filter(|w| content_lower.contains(w.to_lowercase().as_str()))
+    let overlap = keywords(&query.text)
+        .iter()
+        .filter(|w| content_lower.contains(w.as_str()))
         .count();
     score += (overlap as f32 * 0.1).min(0.4);
 
@@ -183,8 +223,11 @@ fn score_entity(entity: &Entity, query: &RetrievalQuery) -> f32 {
     let mut score = entity.confidence * 0.5;
     let query_lower = query.text.to_lowercase();
 
-    if query_lower.contains(&entity.name.to_lowercase()) {
+    let name_lower = entity.name.to_lowercase();
+    if query_lower.contains(&name_lower) {
         score += 0.3;
+    } else if keywords(&query.text).iter().any(|k| name_lower.contains(k.as_str())) {
+        score += 0.2;
     }
 
     for alias in &entity.aliases {
@@ -410,6 +453,30 @@ mod tests {
         let result = engine.retrieve(&default_query("Rust")).await.unwrap();
         assert!(!result.chunks.is_empty());
         assert!(result.chunks[0].content.to_lowercase().contains("rust"));
+    }
+
+    #[test]
+    fn test_keywords_drop_stopwords_and_punctuation() {
+        assert_eq!(keywords("Who owns billing, and where does it run?"), vec!["owns", "billing", "run"]);
+        assert!(keywords("is it?").is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_retrieve_matches_natural_question() {
+        let db = Arc::new(Database::new_in_memory().await.unwrap());
+        let graph = new_shared_graph(db.clone()).await.unwrap();
+        let engine = RetrievalEngine::new(db.clone(), graph);
+
+        let entity = make_entity("billing service", EntityType::Tool, 0.9, 1);
+        db.upsert_entity(&entity).await.unwrap();
+        db.insert_chunk(&make_chunk("Priya maintains the billing service.", None, now())).await.unwrap();
+        db.insert_chunk(&make_chunk("The billing service moved to Hetzner in March.", None, now())).await.unwrap();
+        db.insert_chunk(&make_chunk("Lunch is at noon on Fridays.", None, now())).await.unwrap();
+
+        let result = engine.retrieve(&default_query("who owns billing and where does it run?")).await.unwrap();
+        assert_eq!(result.chunks.len(), 2, "{:?}", result.chunks);
+        assert!(result.chunks.iter().all(|c| c.content.contains("billing")));
+        assert!(result.entities.iter().any(|e| e.name == "billing service"));
     }
 
     #[tokio::test]
