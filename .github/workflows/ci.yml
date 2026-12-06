@@ -21,3 +21,13 @@ jobs:
           path: |
             bench.json
             bench.txt
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t mnemo:ci .
+      - run: |
+          docker run -d --name m -p 8080:8080 mnemo:ci
+          for i in $(seq 1 20); do curl -sf localhost:8080/health && break; sleep 1; done
+          curl -sf localhost:8080/health
